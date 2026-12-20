@@ -1,0 +1,335 @@
+
+extends Node3D
+
+const PLAYER_SCRIPT = preload("res://scripts/player.gd")
+const BROTHER_SCRIPT = preload("res://scripts/brother.gd")
+
+var player
+var brother
+var keys_found := 0
+var game_started := false
+var hud: CanvasLayer
+var status_label: Label
+var message_label: Label
+var start_panel: Panel
+var key_nodes: Array[Node3D] = []
+var exit_door: StaticBody3D
+var restart_button: Button
+
+func _ready():
+    _build_world()
+    _build_player()
+    _build_brother()
+    _build_hud()
+    _show_start()
+
+func _build_world():
+    var env = WorldEnvironment.new()
+    var e = Environment.new()
+    e.background_mode = Environment.BG_SKY
+    e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+    e.ambient_light_color = Color(0.48, 0.53, 0.68)
+    e.ambient_light_energy = 0.65
+    e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+    env.environment = e
+    add_child(env)
+
+    var sun = DirectionalLight3D.new()
+    sun.rotation_degrees = Vector3(-48, -25, 0)
+    sun.light_energy = 0.7
+    add_child(sun)
+
+    _box("Пол", Vector3(0,-0.25,0), Vector3(22,0.5,22), Color(0.30,0.22,0.18))
+    _box("Стена задняя", Vector3(0,2,-10.8), Vector3(22,4,0.4), Color(0.48,0.32,0.25))
+    _box("Стена левая", Vector3(-10.8,2,0), Vector3(0.4,4,22), Color(0.48,0.32,0.25))
+    _box("Стена правая", Vector3(10.8,2,0), Vector3(0.4,4,22), Color(0.48,0.32,0.25))
+    _box("Передняя стена A", Vector3(-6,2,10.8), Vector3(10,4,0.4), Color(0.48,0.32,0.25))
+    _box("Передняя стена B", Vector3(8,2,10.8), Vector3(6,4,0.4), Color(0.48,0.32,0.25))
+    _box("Перегородка", Vector3(0,2,2), Vector3(0.35,4,12), Color(0.42,0.27,0.22))
+    _box("Перегородка 2", Vector3(-5,2,-4), Vector3(10,4,0.35), Color(0.42,0.27,0.22))
+    _box("Перегородка 3", Vector3(5,2,-5), Vector3(0.35,4,7), Color(0.42,0.27,0.22))
+
+    _cylinder("Ствол ёлки", Vector3(7,1,-7), Vector3(0.35,2,0.35), Color(0.30,0.15,0.07))
+    _cone("Ёлка нижняя", Vector3(7,1.5,-7), 2.4, 2.5, Color(0.03,0.35,0.15))
+    _cone("Ёлка верхняя", Vector3(7,3,-7), 1.7, 2.1, Color(0.04,0.43,0.19))
+    _sphere("Звезда", Vector3(7,4.2,-7), 0.35, Color(1,0.78,0.12))
+
+    for p in [Vector3(6.1,1.8,-7),Vector3(7.7,2.2,-7),Vector3(6.8,3.1,-7),Vector3(7.4,3.6,-7)]:
+        _sphere("Игрушка", p, 0.16, Color(0.9,0.08,0.08))
+
+    _box("Диван", Vector3(-7,0.65,-7), Vector3(3.5,1.3,1.3), Color(0.35,0.08,0.08))
+    _box("Стол", Vector3(-6,0.8,0), Vector3(2.6,0.18,1.6), Color(0.28,0.14,0.07))
+
+    for x in [-7,-5]:
+        for z in [-0.6,0.6]:
+            _box("Ножка стола", Vector3(x,0.35,z), Vector3(0.15,0.7,0.15), Color(0.2,0.1,0.05))
+
+    _box("Шкаф", Vector3(8,1.5,0), Vector3(1.5,3,2), Color(0.22,0.12,0.08))
+    _box("Ковёр", Vector3(0,0.015,7), Vector3(5,0.03,3), Color(0.45,0.04,0.06))
+
+    exit_door = _box("Выходная дверь", Vector3(2,1.5,10.45), Vector3(2.2,3,0.25), Color(0.12,0.25,0.17))
+    exit_door.add_to_group("exit_door")
+
+    _make_key(Vector3(-8,0.8,5))
+    _make_key(Vector3(5,0.8,5))
+    _make_key(Vector3(8,0.8,-2))
+
+    _box("Окно 1", Vector3(-4,2.5,-10.55), Vector3(3,1.5,0.08), Color(0.12,0.30,0.48))
+    _box("Окно 2", Vector3(10.55,2.5,-5), Vector3(0.08,1.5,3), Color(0.12,0.30,0.48))
+
+func _box(n: String, pos: Vector3, size: Vector3, color: Color) -> StaticBody3D:
+    var body = StaticBody3D.new()
+    body.name = n
+    body.position = pos
+    var mesh = MeshInstance3D.new()
+    var box = BoxMesh.new()
+    box.size = size
+    mesh.mesh = box
+    var mat = StandardMaterial3D.new()
+    mat.albedo_color = color
+    mesh.material_override = mat
+    body.add_child(mesh)
+    var shape = CollisionShape3D.new()
+    var bs = BoxShape3D.new()
+    bs.size = size
+    shape.shape = bs
+    body.add_child(shape)
+    add_child(body)
+    return body
+
+func _cylinder(n: String, pos: Vector3, size: Vector3, color: Color):
+    var m = MeshInstance3D.new()
+    m.name = n
+    m.position = pos
+    var mesh = CylinderMesh.new()
+    mesh.top_radius = size.x * 0.5
+    mesh.bottom_radius = size.x * 0.5
+    mesh.height = size.y
+    m.mesh = mesh
+    var mat = StandardMaterial3D.new()
+    mat.albedo_color = color
+    m.material_override = mat
+    add_child(m)
+
+func _cone(n: String, pos: Vector3, radius: float, height: float, color: Color):
+    var m = MeshInstance3D.new()
+    m.name = n
+    m.position = pos
+    var mesh = CylinderMesh.new()
+    mesh.top_radius = 0.0
+    mesh.bottom_radius = radius
+    mesh.height = height
+    m.mesh = mesh
+    var mat = StandardMaterial3D.new()
+    mat.albedo_color = color
+    m.material_override = mat
+    add_child(m)
+
+func _sphere(n: String, pos: Vector3, radius: float, color: Color):
+    var m = MeshInstance3D.new()
+    m.name = n
+    m.position = pos
+    var mesh = SphereMesh.new()
+    mesh.radius = radius
+    mesh.height = radius * 2
+    m.mesh = mesh
+    var mat = StandardMaterial3D.new()
+    mat.albedo_color = color
+    m.material_override = mat
+    add_child(m)
+
+func _make_key(pos: Vector3):
+    var area = Area3D.new()
+    area.position = pos
+    area.add_to_group("collectible_key")
+    var mesh = MeshInstance3D.new()
+    var sm = SphereMesh.new()
+    sm.radius = 0.22
+    sm.height = 0.44
+    mesh.mesh = sm
+    var mat = StandardMaterial3D.new()
+    mat.albedo_color = Color(1.0,0.72,0.05)
+    mat.emission_enabled = true
+    mat.emission = Color(0.8,0.45,0.02)
+    mesh.material_override = mat
+    area.add_child(mesh)
+    var cs = CollisionShape3D.new()
+    var ss = SphereShape3D.new()
+    ss.radius = 0.8
+    cs.shape = ss
+    area.add_child(cs)
+    area.body_entered.connect(_on_key_body_entered.bind(area))
+    add_child(area)
+    key_nodes.append(area)
+
+func _build_player():
+    player = CharacterBody3D.new()
+    player.name = "Игрок"
+    player.set_script(PLAYER_SCRIPT)
+    player.position = Vector3(0,0.2,8)
+    add_child(player)
+
+func _build_brother():
+    brother = CharacterBody3D.new()
+    brother.name = "Брат"
+    brother.set_script(BROTHER_SCRIPT)
+    brother.position = Vector3(-8,0.2,-7)
+    add_child(brother)
+
+func _build_hud():
+    hud = CanvasLayer.new()
+    add_child(hud)
+    var root = Control.new()
+    root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    hud.add_child(root)
+
+    status_label = Label.new()
+    status_label.position = Vector2(24,20)
+    status_label.add_theme_font_size_override("font_size", 28)
+    status_label.text = "🔑 Ключи: 0/3"
+    root.add_child(status_label)
+
+    message_label = Label.new()
+    message_label.position = Vector2(24,62)
+    message_label.add_theme_font_size_override("font_size", 22)
+    message_label.text = "Найди три ключа и выберись!"
+    root.add_child(message_label)
+
+    var pause = Button.new()
+    pause.text = "Ⅱ"
+    pause.position = Vector2(1160,20)
+    pause.size = Vector2(80,70)
+    pause.add_theme_font_size_override("font_size", 32)
+    pause.pressed.connect(_pause_game)
+    pause.process_mode = Node.PROCESS_MODE_ALWAYS
+    root.add_child(pause)
+
+    restart_button = Button.new()
+    restart_button.text = "ИГРАТЬ СНОВА"
+    restart_button.position = Vector2(500, 570)
+    restart_button.size = Vector2(280, 80)
+    restart_button.add_theme_font_size_override("font_size", 22)
+    restart_button.visible = false
+    restart_button.process_mode = Node.PROCESS_MODE_ALWAYS
+    restart_button.pressed.connect(_restart_game)
+    root.add_child(restart_button)
+
+    var left = Button.new()
+    left.text = "◀"
+    left.position = Vector2(25,560)
+    left.size = Vector2(90,90)
+    left.add_theme_font_size_override("font_size", 34)
+    left.button_down.connect(func(): player.set_touch_move(Vector2(-1,0)))
+    left.button_up.connect(func(): player.set_touch_move(Vector2.ZERO))
+    root.add_child(left)
+
+    var right = Button.new()
+    right.text = "▶"
+    right.position = Vector2(220,560)
+    right.size = Vector2(90,90)
+    right.add_theme_font_size_override("font_size", 34)
+    right.button_down.connect(func(): player.set_touch_move(Vector2(1,0)))
+    right.button_up.connect(func(): player.set_touch_move(Vector2.ZERO))
+    root.add_child(right)
+
+    var forward = Button.new()
+    forward.text = "▲"
+    forward.position = Vector2(122,500)
+    forward.size = Vector2(90,90)
+    forward.add_theme_font_size_override("font_size", 34)
+    forward.button_down.connect(func(): player.set_touch_move(Vector2(0,-1)))
+    forward.button_up.connect(func(): player.set_touch_move(Vector2.ZERO))
+    root.add_child(forward)
+
+    var back = Button.new()
+    back.text = "▼"
+    back.position = Vector2(122,600)
+    back.size = Vector2(90,75)
+    back.add_theme_font_size_override("font_size", 30)
+    back.button_down.connect(func(): player.set_touch_move(Vector2(0,1)))
+    back.button_up.connect(func(): player.set_touch_move(Vector2.ZERO))
+    root.add_child(back)
+
+    var hide = Button.new()
+    hide.text = "СПРЯТАТЬСЯ"
+    hide.position = Vector2(1010,570)
+    hide.size = Vector2(220,80)
+    hide.add_theme_font_size_override("font_size", 20)
+    hide.pressed.connect(func(): message_label.text = "Ищи укрытие за мебелью!")
+    root.add_child(hide)
+
+func _show_start():
+    start_panel = Panel.new()
+    start_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+    start_panel.position = Vector2(-230,-150)
+    start_panel.size = Vector2(460,300)
+    hud.add_child(start_panel)
+    var title = Label.new()
+    title.text = "ПОБЕГ ОТ БРАТА\nНОВЫЙ ГОД"
+    title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    title.position = Vector2(20,25)
+    title.size = Vector2(420,110)
+    title.add_theme_font_size_override("font_size", 38)
+    start_panel.add_child(title)
+    var info = Label.new()
+    info.text = "Найди 3 ключа. Не дай брату поймать тебя!"
+    info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    info.position = Vector2(20,145)
+    info.size = Vector2(420,45)
+    info.add_theme_font_size_override("font_size", 18)
+    start_panel.add_child(info)
+    var btn = Button.new()
+    btn.text = "ИГРАТЬ"
+    btn.position = Vector2(115,215)
+    btn.size = Vector2(230,60)
+    btn.add_theme_font_size_override("font_size", 26)
+    btn.pressed.connect(_start_game)
+    start_panel.add_child(btn)
+
+func _start_game():
+    game_started = true
+    get_tree().paused = false
+    restart_button.visible = false
+    if is_instance_valid(start_panel):
+        start_panel.queue_free()
+    player.active = true
+    brother.active = true
+    message_label.text = "Брат дома! Найди ключи!"
+
+func _on_key_body_entered(body: Node3D, area: Area3D):
+    if body != player or not area.visible:
+        return
+    area.visible = false
+    area.set_deferred("monitoring", false)
+    keys_found += 1
+    status_label.text = "🔑 Ключи: %d/3" % keys_found
+    if keys_found == 3:
+        message_label.text = "Все ключи собраны! Беги к выходу!"
+    else:
+        message_label.text = "Ключ найден! Осталось: %d" % (3-keys_found)
+
+func _pause_game():
+    if game_started:
+        get_tree().paused = not get_tree().paused
+        message_label.text = "Пауза" if get_tree().paused else "Продолжай побег!"
+
+func player_caught():
+    game_started = false
+    player.active = false
+    brother.active = false
+    message_label.text = "БРАТ ТЕБЯ ПОЙМАЛ! Попробуй ещё раз."
+    restart_button.visible = true
+
+func try_exit():
+    if keys_found >= 3:
+        message_label.text = "ТЫ СБЕЖАЛ! С НОВЫМ ГОДОМ!"
+        restart_button.visible = true
+        game_started = false
+        player.active = false
+        brother.active = false
+    else:
+        message_label.text = "Дверь заперта. Нужно найти все 3 ключа."
+
+func _restart_game():
+    get_tree().paused = false
+    get_tree().reload_current_scene()
